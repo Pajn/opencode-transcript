@@ -1,0 +1,78 @@
+name: Release Binaries
+
+on:
+  push:
+    tags:
+      - "v*" # Triggers on v1.0, v2.1.4, etc.
+
+jobs:
+  build:
+    name: Build for ${{ matrix.target }}
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        target: [
+          bun-linux-x64, 
+          bun-linux-arm64, 
+          bun-windows-x64, 
+          bun-windows-arm64, 
+          bun-darwin-arm64
+        ]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install dependencies
+        run: bun install
+
+      - name: Compile Binary
+        run: |
+          # Define the base filename (change 'my-tool' to your app name)
+          APP_NAME="opencode-transcript"
+          
+          # Strip 'bun-' prefix for cleaner file naming
+          RAW_TARGET=${{ matrix.target }}
+          CLEAN_PLATFORM=${RAW_TARGET#bun-}
+          
+          OUTPUT_NAME="$APP_NAME-$CLEAN_PLATFORM"
+
+          # Add .exe for Windows targets
+          if [[ "$RAW_TARGET" == *"windows"* ]]; then
+            OUTPUT_NAME="$OUTPUT_NAME.exe"
+          fi
+
+          # Run the compile command
+          bun build ./opencode-transcript.ts --compile --target=${{ matrix.target }} --outfile "dist/$OUTPUT_NAME"
+
+      - name: Upload Artifacts (Internal)
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.target }}
+          path: dist/*
+          retention-days: 1
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # Crucial for creating releases
+    steps:
+      - name: Download all built binaries
+        uses: actions/download-artifact@v4
+        with:
+          path: all-binaries
+          merge-multiple: true
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: all-binaries/*
+          # This will automatically use the tag name for the release title
+          generate_release_notes: true 
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
